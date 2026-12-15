@@ -26,7 +26,7 @@ import { useTranslation } from "react-i18next";
 import CopyToClipboard from "./dialog/CopyToClipboard";
 import RightsInformation from "./dialog/RightsInformation";
 import ShareButton from "./dialog/ShareButton";
-import { getAttributionString } from "./utils";
+import { getAttributionString, isSupportedViewType } from "./utils";
 
 /** Converts the given absolute coordinates to relative ones with the given precision */
 const toRelativeCoordinates = ({ x, y, w, h }, width, height, precision) => ({
@@ -47,9 +47,8 @@ const StyledImage = styled(Image)(({ theme }) => ({
 const CroppingDialog = ({
   config,
   containerId,
-  croppingRegion: { imageCoordinates },
-  currentCanvas,
-  imageServiceIds,
+  canvases,
+  croppingRegion: { canvasId, imageCoordinates },
   label = "",
   requiredStatement = [],
   rights = [],
@@ -73,10 +72,15 @@ const CroppingDialog = ({
     !enabled ||
     !active ||
     !dialogOpen ||
-    !currentCanvas ||
-    viewType !== "single" ||
+    !isSupportedViewType(viewType) ||
     !imageCoordinates
   ) {
+    return null;
+  }
+  /* The canvas the region was selected on, e.g. the right page in book view */
+  const canvas = canvases.find((c) => c.id === canvasId);
+  const imageServiceId = canvas?.imageServiceIds?.[0];
+  if (!imageServiceId) {
     return null;
   }
   const closeDialog = () =>
@@ -85,8 +89,8 @@ const CroppingDialog = ({
       dialogOpen: false,
     });
   const attribution = getAttributionString(requiredStatement);
-  const canvasWidth = currentCanvas.getWidth();
-  const canvasHeight = currentCanvas.getHeight();
+  const canvasWidth = canvas.getWidth();
+  const canvasHeight = canvas.getHeight();
   const { x, y, w, h } = toRelativeCoordinates(
     imageCoordinates,
     canvasWidth,
@@ -95,9 +99,9 @@ const CroppingDialog = ({
   );
   const region = `pct:${x},${y},${w},${h}`;
   const mirror = mirrored ? "!" : "";
-  const imageUrl = `${imageServiceIds[0]}/${region}/pct:${size}/${mirror}${rotation}/${quality}.jpg`;
+  const imageUrl = `${imageServiceId}/${region}/pct:${size}/${mirror}${rotation}/${quality}.jpg`;
   const getPreviewUrl = (width) =>
-    `${imageServiceIds[0]}/${region}/${width},/${mirror}${rotation}/${quality}.jpg`;
+    `${imageServiceId}/${region}/${width},/${mirror}${rotation}/${quality}.jpg`;
   /* The aspect ratio, which depends on the rotation, is only relevant for the preview image */
   let aspectRatio = 1;
   if (imageCoordinates.h > 0 && [0, 180].includes(rotation)) {
@@ -273,7 +277,16 @@ CroppingDialog.propTypes = {
     showRightsInformation: PropTypes.bool.isRequired,
   }).isRequired,
   containerId: PropTypes.string.isRequired,
+  canvases: PropTypes.arrayOf(
+    PropTypes.shape({
+      getHeight: PropTypes.func.isRequired,
+      getWidth: PropTypes.func.isRequired,
+      id: PropTypes.string.isRequired,
+      imageServiceIds: PropTypes.arrayOf(PropTypes.string).isRequired,
+    }),
+  ).isRequired,
   croppingRegion: PropTypes.shape({
+    canvasId: PropTypes.string,
     imageCoordinates: PropTypes.shape({
       x: PropTypes.number,
       y: PropTypes.number,
@@ -281,12 +294,6 @@ CroppingDialog.propTypes = {
       h: PropTypes.number,
     }),
   }).isRequired,
-  currentCanvas: PropTypes.shape({
-    getHeight: PropTypes.func.isRequired,
-    getWidth: PropTypes.func.isRequired,
-    imageServiceIds: PropTypes.arrayOf(PropTypes.string).isRequired,
-  }),
-  imageServiceIds: PropTypes.arrayOf(PropTypes.string).isRequired,
   label: PropTypes.string,
   requiredStatement: PropTypes.arrayOf(
     PropTypes.shape({

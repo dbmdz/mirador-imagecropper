@@ -1,7 +1,5 @@
-import flatten from "lodash/flatten";
 import {
   getContainerId,
-  getCurrentCanvas,
   getCurrentCanvasWorld,
   getManifestTitle,
   getRequiredStatement,
@@ -55,17 +53,11 @@ export default [
         dispatch(updateWindow(windowId, { imageCropper })),
     }),
     mapStateToProps: (state, { windowId }) => {
-      const canvasWorld = getCurrentCanvasWorld(state, { windowId });
-      const imageServiceIds = flatten(
-        canvasWorld.canvases.map((c) => c.imageServiceIds),
-      );
-
       return {
+        canvases: getCurrentCanvasWorld(state, { windowId }).canvases,
         config: getPluginConfig(state, { windowId }),
         containerId: getContainerId(state),
         croppingRegion: getCroppingRegionForWindow(state, { windowId }),
-        currentCanvas: getCurrentCanvas(state, { windowId }),
-        imageServiceIds,
         label: getManifestTitle(state, { windowId }),
         requiredStatement: getRequiredStatement(state, { windowId }),
         rights: getRights(state, { windowId }),
@@ -91,9 +83,9 @@ export default [
         dispatch(updateWindow(windowId, { imageCropper })),
     }),
     mapStateToProps: (state, { windowId }) => ({
+      canvasWorld: getCurrentCanvasWorld(state, { windowId }),
       config: getPluginConfig(state, { windowId }),
       croppingRegion: getCroppingRegionForWindow(state, { windowId }),
-      currentCanvas: getCurrentCanvas(state, { windowId }),
       viewerConfig: getViewerConfig(state, windowId),
       viewType: getWindowViewType(state, { windowId }),
       windowId,
