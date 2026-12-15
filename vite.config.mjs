@@ -14,6 +14,7 @@ export default defineConfig({
         /^@emotion\/(react|styled)/,
         /^@mui\/(material|system)/,
         "mirador",
+        "openseadragon",
         "react",
         "react/jsx-runtime",
         "react/jsx-dev-runtime",
