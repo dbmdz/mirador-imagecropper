@@ -3,11 +3,13 @@ import { MiradorMenuButton } from "mirador";
 import PropTypes from "prop-types";
 import { useTranslation } from "react-i18next";
 
+import { isSupportedViewType } from "./utils";
+
 /** Renders the button to (de)activate the cropping overlay */
 const CroppingControls = ({ config, updateConfig, viewType }) => {
   const { active, enabled } = config;
   const { t } = useTranslation();
-  if (!enabled || viewType !== "single") {
+  if (!enabled || !isSupportedViewType(viewType)) {
     return null;
   }
   return (

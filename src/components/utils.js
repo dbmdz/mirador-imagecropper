@@ -58,4 +58,10 @@ const getShareLink = (attribution, imageUrl, label, provider, thumbnailUrl) => {
   }
 };
 
-export { getAttributionString, getShareLink };
+/** View types the cropper supports; book view shows two canvases side by side */
+const supportedViewTypes = ["single", "book"];
+
+/** Checks if the cropper supports the given view type */
+const isSupportedViewType = (viewType) => supportedViewTypes.includes(viewType);
+
+export { getAttributionString, getShareLink, isSupportedViewType };

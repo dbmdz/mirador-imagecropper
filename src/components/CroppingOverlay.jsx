@@ -1,84 +1,18 @@
 import ShareIcon from "@mui/icons-material/Share";
 import { styled } from "@mui/material/styles";
 import { MiradorMenuButton } from "mirador";
-import { Point } from "openseadragon";
 import PropTypes from "prop-types";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Rnd } from "react-rnd";
 
-/**
- * FIXME: It seems as though there are two instances of OpenSeadragon.
- * This results in the instanceof check for Point in imageToViewportCoordinates not working.
- * As a workaround, we copy the content of imageToViewerElementCoordinates, with the difference being
- * that we call imageToViewportCoordinates directly with x and y coordinates instead of a Point instance.
- */
-const _imageToViewerElementCoordinates = (image, x, y) => {
-  const point = image.imageToViewportCoordinates(x, y);
-  return image.viewport.pixelFromPoint(point, true);
-};
-
-/**
- * FIXME: It seems as though there are two instances of OpenSeadragon.
- * This results in the instanceof check for Point in viewportToImageCoordinates not working.
- * As a workaround, we copy the content of viewerElementToImageCoordinates, with the difference being
- * that we call viewportToImageCoordinates directly with x and y coordinates instead of a Point instance.
- */
-const _viewerElementToImageCoordinates = (image, x, y) => {
-  const point = image.viewport.pointFromPixel(new Point(x, y), true);
-  return image.viewportToImageCoordinates(point.x, point.y);
-};
-
-/** Converts the corner points of the image to coordinates in the browser */
-const getImageBounds = (image, width, height) => {
-  const topLeft = _imageToViewerElementCoordinates(image, 0, 0);
-  const topRight = _imageToViewerElementCoordinates(image, width, 0);
-  const bottomLeft = _imageToViewerElementCoordinates(image, 0, height);
-  return {
-    x: Math.ceil(topLeft.x),
-    y: Math.ceil(topLeft.y),
-    w: Math.floor(topRight.x - topLeft.x),
-    h: Math.floor(bottomLeft.y - topLeft.y),
-  };
-};
-
-/** Calculates the initial region of the current image */
-const getInitialRegion = (image, width, height) => {
-  const { x, y, w, h } = getImageBounds(image, width, height);
-  return {
-    // a fourth of the image width
-    x: Math.ceil(x + w / 4),
-    // a fourth of the image height
-    y: Math.ceil(y + h / 4),
-    // the half of the image width
-    w: Math.floor(w / 2),
-    // the half of the image height
-    h: Math.floor(h / 2),
-  };
-};
-
-/** Checks if the given region is inside the bounds of the image */
-const isInsideImage = (bounds, { x, y, w, h }) => {
-  return (
-    x >= bounds.x &&
-    y >= bounds.y &&
-    x + w <= bounds.x + bounds.w &&
-    y + h <= bounds.y + bounds.h
-  );
-};
-
-/** Converts the given region in browser coordinates to image coordinates */
-const toImageCoordinates = (image, { x, y, w, h }) => {
-  const topLeft = _viewerElementToImageCoordinates(image, x, y);
-  const topRight = _viewerElementToImageCoordinates(image, x + w, y);
-  const bottomLeft = _viewerElementToImageCoordinates(image, x, y + h);
-  return {
-    x: Math.ceil(topLeft.x),
-    y: Math.ceil(topLeft.y),
-    w: Math.floor(topRight.x - topLeft.x),
-    h: Math.floor(bottomLeft.y - topLeft.y),
-  };
-};
+import {
+  getInitialRegion,
+  getWorldPixelBounds,
+  isInsideBounds,
+  toCanvasRegion,
+} from "./regions";
+import { isSupportedViewType } from "./utils";
 
 const StyledResizeHandle = styled("div")({
   background: "white",
@@ -114,9 +48,9 @@ const StyledShareButton = styled(MiradorMenuButton, {
 
 /** Renders the overlay used for defining the cropping region by dragging and resizing */
 const CroppingOverlay = ({
+  canvasWorld,
   config,
   croppingRegion,
-  currentCanvas,
   resetRotation,
   setCroppingRegion,
   updateConfig,
@@ -126,33 +60,32 @@ const CroppingOverlay = ({
   windowId,
 }) => {
   const { active, dialogOpen, enabled } = config;
-  const isInitialRenderOfCanvas = Object.entries(croppingRegion)
-    .filter(([k]) => k !== "imageCoordinates")
-    .every(([, v]) => v === 0);
+  const isInitialRenderOfCanvas = ["x", "y", "w", "h"].every(
+    (k) => croppingRegion[k] === 0,
+  );
   const { t } = useTranslation();
-  const canvasWidth = currentCanvas?.getWidth();
-  const canvasHeight = currentCanvas?.getHeight();
+  /* The first tiled image signals that OpenSeadragon has laid out the canvases */
   const currentImage = viewer?.world?.getItemAt(0);
+  const hasCanvases = canvasWorld?.canvases?.length > 0;
   useEffect(() => {
-    /* Set initial region dependant on the current image if this is the initial render for the canvas */
-    if (currentImage && isInitialRenderOfCanvas) {
-      setCroppingRegion(
-        getInitialRegion(currentImage, canvasWidth, canvasHeight),
-      );
+    /* Set initial region dependant on the visible canvases if this is the initial render for the canvas */
+    if (currentImage && hasCanvases && isInitialRenderOfCanvas) {
+      setCroppingRegion(getInitialRegion(viewer.viewport, canvasWorld));
     }
   }, [
-    canvasHeight,
-    canvasWidth,
+    canvasWorld,
     currentImage,
+    hasCanvases,
     isInitialRenderOfCanvas,
     setCroppingRegion,
+    viewer,
   ]);
   if (
     !enabled ||
     !active ||
     !viewer ||
-    !currentCanvas ||
-    viewType !== "single"
+    !hasCanvases ||
+    !isSupportedViewType(viewType)
   ) {
     return null;
   }
@@ -171,13 +104,9 @@ const CroppingOverlay = ({
       minHeight={50}
       minWidth={50}
       onDrag={(_evt, { x, y }) => {
-        const imageBounds = getImageBounds(
-          currentImage,
-          canvasWidth,
-          canvasHeight,
-        );
+        const bounds = getWorldPixelBounds(viewer.viewport, canvasWorld);
         if (
-          isInsideImage(imageBounds, {
+          isInsideBounds(bounds, {
             ...croppingRegion,
             x,
             y,
@@ -193,12 +122,8 @@ const CroppingOverlay = ({
         _delta,
         { x, y },
       ) => {
-        const imageBounds = getImageBounds(
-          currentImage,
-          canvasWidth,
-          canvasHeight,
-        );
-        if (isInsideImage(imageBounds, { x, y, w, h })) {
+        const bounds = getWorldPixelBounds(viewer.viewport, canvasWorld);
+        if (isInsideBounds(bounds, { x, y, w, h })) {
           setCroppingRegion({ x, y, w, h });
         }
       }}
@@ -222,9 +147,15 @@ const CroppingOverlay = ({
         aria-label={t("imageCropper.shareLinkToSelectedRegion")}
         id={buttonId}
         onClick={() => {
-          setCroppingRegion({
-            imageCoordinates: toImageCoordinates(currentImage, croppingRegion),
-          });
+          const canvasRegion = toCanvasRegion(
+            viewer.viewport,
+            canvasWorld,
+            croppingRegion,
+          );
+          if (!canvasRegion) {
+            return;
+          }
+          setCroppingRegion(canvasRegion);
           updateConfig({
             ...config,
             dialogOpen: true,
@@ -243,6 +174,18 @@ const CroppingOverlay = ({
 };
 
 CroppingOverlay.propTypes = {
+  canvasWorld: PropTypes.shape({
+    canvasAtPoint: PropTypes.func.isRequired,
+    canvases: PropTypes.arrayOf(
+      PropTypes.shape({
+        getHeight: PropTypes.func.isRequired,
+        getWidth: PropTypes.func.isRequired,
+        id: PropTypes.string.isRequired,
+      }),
+    ).isRequired,
+    canvasToWorldCoordinates: PropTypes.func.isRequired,
+    worldBounds: PropTypes.func.isRequired,
+  }),
   config: PropTypes.shape({
     active: PropTypes.bool.isRequired,
     dialogOpen: PropTypes.bool.isRequired,
@@ -254,14 +197,15 @@ CroppingOverlay.propTypes = {
     w: PropTypes.number,
     h: PropTypes.number,
   }).isRequired,
-  currentCanvas: PropTypes.shape({
-    getHeight: PropTypes.func.isRequired,
-    getWidth: PropTypes.func.isRequired,
-  }),
   resetRotation: PropTypes.func.isRequired,
   setCroppingRegion: PropTypes.func.isRequired,
   updateConfig: PropTypes.func.isRequired,
   viewer: PropTypes.shape({
+    viewport: PropTypes.shape({
+      getCenter: PropTypes.func.isRequired,
+      pixelFromPoint: PropTypes.func.isRequired,
+      pointFromPixel: PropTypes.func.isRequired,
+    }).isRequired,
     world: PropTypes.shape({
       getItemAt: PropTypes.func.isRequired,
     }).isRequired,
